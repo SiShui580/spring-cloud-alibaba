@@ -17,6 +17,7 @@
 package com.alibaba.cloud.nacos.refresh;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -65,12 +66,29 @@ public class SmartConfigurationPropertiesRebinder
 	@SuppressWarnings("unchecked")
 	private void fillBeanMap(ConfigurationPropertiesBeans beans) {
 		this.beanMap = new HashMap<>();
+		// Try to use public methods first (for forward compatibility with Spring Cloud 2025.0.0+)
+		try {
+			Method getBeanNamesMethod = ReflectionUtils.findMethod(beans.getClass(), "getBeanNames");
+			Method getMethod = ReflectionUtils.findMethod(beans.getClass(), "get", String.class);
+			if (getBeanNamesMethod != null && getMethod != null) {
+			Set<String> beanNames = (Set<String>) getBeanNamesMethod.invoke(beans);
+			for (String name : beanNames) {
+				ConfigurationPropertiesBean bean = (ConfigurationPropertiesBean) getMethod.invoke(beans, name);
+				this.beanMap.put(name, bean);
+			}
+			return; // Success, no need to use reflection
+		}
+	} catch (Exception e) {
+		// Ignore exceptions, fall back to reflection
+	}
+
+		// Fall back to reflection for backward compatibility
 		Field field = ReflectionUtils.findField(beans.getClass(), "beans");
 		if (field != null) {
 			field.setAccessible(true);
 			this.beanMap.putAll((Map<String, ConfigurationPropertiesBean>) Optional
-					.ofNullable(ReflectionUtils.getField(field, beans))
-					.orElse(Collections.emptyMap()));
+				.ofNullable(ReflectionUtils.getField(field, beans))
+				.orElse(Collections.emptyMap()));
 		}
 	}
 
